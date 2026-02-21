@@ -81,30 +81,19 @@ class MarketData(BaseModel):
     allocations: List[AssetAllocation]
     last_updated: datetime
 
-# Helper function to fetch crypto prices from CoinGecko
+# Helper function to fetch crypto and gold prices from Google Finance
 async def fetch_crypto_prices():
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            # Fetch Bitcoin and Gold prices from CoinGecko
-            url = "https://api.coingecko.com/api/v3/simple/price"
-            params = {
-                'ids': 'bitcoin,gold',
-                'vs_currencies': 'usd',
-                'include_24hr_change': 'true'
-            }
-            response = await client.get(url, params=params)
-            data = response.json()
-            
-            return {
-                'bitcoin': {
-                    'price': data.get('bitcoin', {}).get('usd', 95420.50),
-                    'change_24h': data.get('bitcoin', {}).get('usd_24h_change', 2.3)
-                },
-                'gold': {
-                    'price': data.get('gold', {}).get('usd', 2845.30),
-                    'change_24h': data.get('gold', {}).get('usd_24h_change', 0.5)
-                }
-            }
+        # Fetch Bitcoin from Google Finance
+        btc_data = await fetch_google_finance_price('BTC-USD')
+        
+        # Fetch Gold from Google Finance (Gold futures or spot price)
+        gold_data = await fetch_google_finance_price('GOLD:COMEX')
+        
+        return {
+            'bitcoin': btc_data if btc_data and btc_data['price'] > 0 else {'price': 95420.50, 'change_24h': 2.3},
+            'gold': gold_data if gold_data and gold_data['price'] > 0 else {'price': 2845.30, 'change_24h': 0.5}
+        }
     except Exception as e:
         logging.error(f"Error fetching crypto prices: {e}")
         return {
@@ -112,7 +101,46 @@ async def fetch_crypto_prices():
             'gold': {'price': 2845.30, 'change_24h': 0.5}
         }
 
-# Helper function to fetch stock prices using yfinance
+# Helper function to fetch data from Google Finance
+async def fetch_google_finance_price(symbol: str):
+    """Fetch real-time price from Google Finance"""
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            url = f"https://www.google.com/finance/quote/{symbol}"
+            headers = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+            }
+            response = await client.get(url, headers=headers)
+            
+            if response.status_code == 200:
+                from bs4 import BeautifulSoup
+                soup = BeautifulSoup(response.text, 'html.parser')
+                
+                # Find price element
+                price_div = soup.find('div', {'class': 'YMlKec fxKbKc'})
+                if price_div:
+                    price_text = price_div.text.replace('$', '').replace('₹', '').replace(',', '')
+                    current_price = float(price_text)
+                    
+                    # Find change percentage
+                    change_div = soup.find('div', {'class': 'JwB6zf'})
+                    if change_div:
+                        change_text = change_div.text.replace('%', '').replace('+', '').replace('−', '-')
+                        change_pct = float(change_text)
+                    else:
+                        change_pct = 0.0
+                    
+                    return {
+                        'price': current_price,
+                        'change_24h': change_pct
+                    }
+            
+            return None
+    except Exception as e:
+        logging.error(f"Error fetching Google Finance data for {symbol}: {e}")
+        return None
+
+# Helper function to fetch stock prices using yfinance (for S&P and Nasdaq)
 async def fetch_stock_prices():
     try:
         import asyncio
@@ -147,24 +175,32 @@ async def fetch_stock_prices():
                 logging.error(f"Error fetching {symbol}: {e}")
                 return None
         
-        # Run in thread pool to avoid blocking
+        # Fetch NIFTY from Google Finance
+        nifty_data = await fetch_google_finance_price('NSEI:INDEXNSE')
+        
+        # Fetch S&P and Nasdaq from yfinance
         loop = asyncio.get_event_loop()
-        with ThreadPoolExecutor(max_workers=3) as executor:
+        with ThreadPoolExecutor(max_workers=2) as executor:
             futures = {
-                'NIFTYBEES': loop.run_in_executor(executor, get_stock_data, 'NIFTYBEES', 'NIFTYBEES.NS'),
                 'SPX': loop.run_in_executor(executor, get_stock_data, 'SPX', '^GSPC'),
                 'NDX': loop.run_in_executor(executor, get_stock_data, 'NDX', '^NDX')
             }
             
             results = {}
+            
+            # Add NIFTY data
+            if nifty_data and nifty_data['price'] > 0:
+                results['NIFTYBEES'] = nifty_data
+            else:
+                results['NIFTYBEES'] = {'price': 24200.50, 'change_24h': 1.2}
+            
+            # Add S&P and Nasdaq
             for key, future in futures.items():
                 data = await future
                 if data and data['price'] > 0:
                     results[key] = data
                 else:
-                    # Fallback data
                     fallback = {
-                        'NIFTYBEES': {'price': 24200.50, 'change_24h': 1.2},
                         'SPX': {'price': 6050.25, 'change_24h': 0.8},
                         'NDX': {'price': 21850.40, 'change_24h': 1.5}
                     }
