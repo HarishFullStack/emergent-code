@@ -16,6 +16,7 @@ export default function AssetCard({ asset, index }) {
 
   const isPositive = asset.change_24h >= 0;
   const priceAboveDMA = asset.price > asset.dma_200;
+  const currencySymbol = asset.currency === 'INR' ? '₹' : '$';
 
   return (
     <motion.div
@@ -38,7 +39,7 @@ export default function AssetCard({ asset, index }) {
       </div>
 
       <div className="font-mono text-2xl font-bold text-white mb-2" data-testid={`price-${asset.symbol}`}>
-        ${asset.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+        {currencySymbol}{asset.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
       </div>
 
       <div className="flex items-center gap-2 mb-3">
@@ -54,7 +55,7 @@ export default function AssetCard({ asset, index }) {
           <span className={`font-mono font-medium ${
             priceAboveDMA ? 'text-green-500' : 'text-red-500'
           }`}>
-            ${asset.dma_200.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {currencySymbol}{asset.dma_200.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </span>
         </div>
         <div className="flex items-center justify-between text-xs mt-2">
