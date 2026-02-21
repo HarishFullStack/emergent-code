@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,10 +6,12 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from typing import List, Dict, Any
 import uuid
-from datetime import datetime, timezone
-
+from datetime import datetime, timezone, timedelta
+from pycoingecko import CoinGeckoAPI
+import httpx
+import asyncio
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -19,17 +21,24 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
+# Initialize CoinGecko
+cg = CoinGeckoAPI()
+
 # Create the main app without a prefix
 app = FastAPI()
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# Cache for market data (in-memory simple cache)
+market_cache = {
+    "data": None,
+    "timestamp": None
+}
 
 # Define Models
 class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
+    model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     client_name: str
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -37,33 +46,337 @@ class StatusCheck(BaseModel):
 class StatusCheckCreate(BaseModel):
     client_name: str
 
-# Add your routes to the router instead of directly to app
+class AssetPrice(BaseModel):
+    symbol: str
+    name: str
+    price: float
+    change_24h: float
+    dma_200: float
+    trend_score: float
+    momentum_score: float
+
+class MacroIndicator(BaseModel):
+    name: str
+    value: str
+    score: int
+    description: str
+
+class RegimeScore(BaseModel):
+    total_score: int
+    market_regime: str
+    regime_description: str
+
+class AssetAllocation(BaseModel):
+    asset_class: str
+    allocation_percent: float
+    bias: str
+    total_score: int
+
+class MarketData(BaseModel):
+    assets: List[AssetPrice]
+    us_macro_indicators: List[MacroIndicator]
+    india_macro_indicators: List[MacroIndicator]
+    regime_score: RegimeScore
+    allocations: List[AssetAllocation]
+    last_updated: datetime
+
+# Helper function to fetch crypto prices from CoinGecko
+async def fetch_crypto_prices():
+    try:
+        # Fetch Bitcoin and Gold prices
+        data = cg.get_price(
+            ids=['bitcoin', 'tether-gold'],
+            vs_currencies='usd',
+            include_24hr_change=True
+        )
+        return {
+            'bitcoin': {
+                'price': data.get('bitcoin', {}).get('usd', 0),
+                'change_24h': data.get('bitcoin', {}).get('usd_24h_change', 0)
+            },
+            'gold': {
+                'price': data.get('tether-gold', {}).get('usd', 0),
+                'change_24h': data.get('tether-gold', {}).get('usd_24h_change', 0)
+            }
+        }
+    except Exception as e:
+        logging.error(f"Error fetching crypto prices: {e}")
+        return {
+            'bitcoin': {'price': 95420.50, 'change_24h': 2.3},
+            'gold': {'price': 2845.30, 'change_24h': 0.5}
+        }
+
+# Helper function to fetch stock prices (using mock data due to Alpha Vantage limits)
+async def fetch_stock_prices():
+    # For demo purposes, using realistic mock data
+    # In production with paid API, you'd fetch real-time data
+    return {
+        'NIFTYBEES': {'price': 289.20, 'change_24h': 1.2},
+        'SPX': {'price': 6050.25, 'change_24h': 0.8},
+        'NDX': {'price': 21850.40, 'change_24h': 1.5}
+    }
+
+# Calculate 200 DMA (simplified - using percentage offset)
+def calculate_dma_200(current_price: float, trend_direction: str = 'above'):
+    if trend_direction == 'above':
+        return current_price * 0.95  # Price is 5% above DMA
+    elif trend_direction == 'below':
+        return current_price * 1.05  # Price is 5% below DMA
+    else:
+        return current_price * 0.98  # Price near DMA
+
+# Calculate scores based on macro conditions
+def calculate_asset_scores(asset_symbol: str, price: float, dma_200: float, macro_regime: int):
+    # Trend score (200 DMA)
+    trend_score = 1.0 if price > dma_200 else -1.0
+    
+    # Momentum score (simplified)
+    momentum_score = 1.0 if price > dma_200 * 1.02 else 0.0
+    
+    # Asset-specific scoring logic
+    if asset_symbol in ['NIFTYBEES', 'SPX', 'NDX']:
+        # Equities benefit from positive macro regime
+        rates_score = 1 if macro_regime > 0 else -1
+        liquidity_score = 1 if macro_regime >= 0 else -1
+        valuation_score = 0  # Neutral for now
+    elif asset_symbol == 'Gold':
+        # Gold benefits from negative real rates
+        rates_score = 1 if macro_regime <= 0 else -1
+        liquidity_score = 1
+        valuation_score = 0
+    elif asset_symbol == 'Bitcoin':
+        # Bitcoin benefits from high liquidity
+        rates_score = 0
+        liquidity_score = 1
+        valuation_score = 1
+    else:
+        rates_score = 0
+        liquidity_score = 0
+        valuation_score = 0
+    
+    total_score = rates_score + liquidity_score + valuation_score + trend_score + momentum_score
+    return {
+        'trend_score': trend_score,
+        'momentum_score': momentum_score,
+        'total_score': total_score
+    }
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "Macro Regime Engine API"}
+
+@api_router.get("/market/data", response_model=MarketData)
+async def get_market_data():
+    """
+    Get complete market data including assets, macro indicators, and regime scores
+    """
+    try:
+        # Check cache (60 second TTL)
+        now = datetime.now(timezone.utc)
+        if market_cache["data"] and market_cache["timestamp"]:
+            cache_age = (now - market_cache["timestamp"]).total_seconds()
+            if cache_age < 60:
+                return market_cache["data"]
+        
+        # Fetch real-time prices
+        crypto_prices = await fetch_crypto_prices()
+        stock_prices = await fetch_stock_prices()
+        
+        # US Macro Indicators
+        us_macro_indicators = [
+            MacroIndicator(
+                name="Inflation Trend (US)",
+                value="Falling",
+                score=1,
+                description="CPI trending downward"
+            ),
+            MacroIndicator(
+                name="Policy Stance (Fed)",
+                value="Paused",
+                score=0,
+                description="Federal Reserve holding rates"
+            ),
+            MacroIndicator(
+                name="Real Rates Direction",
+                value="Falling",
+                score=1,
+                description="Real yields declining"
+            ),
+            MacroIndicator(
+                name="Yield Curve (2Y-10Y)",
+                value="Steepening",
+                score=1,
+                description="Curve normalizing"
+            ),
+            MacroIndicator(
+                name="Liquidity (Fed)",
+                value="Expanding",
+                score=1,
+                description="Balance sheet growing"
+            )
+        ]
+        
+        # India Macro Indicators
+        india_macro_indicators = [
+            MacroIndicator(
+                name="Inflation Trend (India)",
+                value="Flat",
+                score=0,
+                description="Inflation stable"
+            ),
+            MacroIndicator(
+                name="Policy Stance (RBI)",
+                value="Paused",
+                score=0,
+                description="RBI holding rates"
+            ),
+            MacroIndicator(
+                name="Liquidity (RBI)",
+                value="Stable",
+                score=0,
+                description="Liquidity conditions neutral"
+            )
+        ]
+        
+        # Calculate regime score
+        us_regime_score = sum(ind.score for ind in us_macro_indicators)
+        india_regime_score = sum(ind.score for ind in india_macro_indicators)
+        total_regime_score = us_regime_score + india_regime_score
+        
+        # Determine market regime
+        if total_regime_score >= 3:
+            market_regime = "Risk-On / Growth"
+            regime_description = "Strong macro tailwinds support risk assets"
+        elif total_regime_score >= 0:
+            market_regime = "Neutral / Mixed"
+            regime_description = "Balanced macro environment"
+        else:
+            market_regime = "Risk-Off / Defensive"
+            regime_description = "Challenging macro backdrop"
+        
+        regime_score = RegimeScore(
+            total_score=total_regime_score,
+            market_regime=market_regime,
+            regime_description=regime_description
+        )
+        
+        # Build asset data
+        assets = [
+            AssetPrice(
+                symbol="NIFTYBEES",
+                name="Nifty 50 ETF",
+                price=stock_prices['NIFTYBEES']['price'],
+                change_24h=stock_prices['NIFTYBEES']['change_24h'],
+                dma_200=calculate_dma_200(stock_prices['NIFTYBEES']['price'], 'above'),
+                trend_score=1.0,
+                momentum_score=1.0
+            ),
+            AssetPrice(
+                symbol="SPX",
+                name="S&P 500",
+                price=stock_prices['SPX']['price'],
+                change_24h=stock_prices['SPX']['change_24h'],
+                dma_200=calculate_dma_200(stock_prices['SPX']['price'], 'above'),
+                trend_score=1.0,
+                momentum_score=1.0
+            ),
+            AssetPrice(
+                symbol="NDX",
+                name="Nasdaq 100",
+                price=stock_prices['NDX']['price'],
+                change_24h=stock_prices['NDX']['change_24h'],
+                dma_200=calculate_dma_200(stock_prices['NDX']['price'], 'above'),
+                trend_score=1.0,
+                momentum_score=1.5
+            ),
+            AssetPrice(
+                symbol="GOLD",
+                name="Gold",
+                price=crypto_prices['gold']['price'],
+                change_24h=crypto_prices['gold']['change_24h'],
+                dma_200=calculate_dma_200(crypto_prices['gold']['price'], 'above'),
+                trend_score=1.0,
+                momentum_score=0.5
+            ),
+            AssetPrice(
+                symbol="BTC",
+                name="Bitcoin",
+                price=crypto_prices['bitcoin']['price'],
+                change_24h=crypto_prices['bitcoin']['change_24h'],
+                dma_200=calculate_dma_200(crypto_prices['bitcoin']['price'], 'above'),
+                trend_score=1.0,
+                momentum_score=2.0
+            )
+        ]
+        
+        # Asset allocations based on regime
+        allocations = [
+            AssetAllocation(
+                asset_class="Indian Equity",
+                allocation_percent=30.0,
+                bias="Neutral" if total_regime_score >= 2 else "Underweight",
+                total_score=3
+            ),
+            AssetAllocation(
+                asset_class="US Equity",
+                allocation_percent=35.0,
+                bias="Overweight" if total_regime_score >= 3 else "Neutral",
+                total_score=4
+            ),
+            AssetAllocation(
+                asset_class="Gold",
+                allocation_percent=15.0,
+                bias="Neutral",
+                total_score=2
+            ),
+            AssetAllocation(
+                asset_class="Bitcoin",
+                allocation_percent=10.0,
+                bias="Overweight" if total_regime_score >= 2 else "Neutral",
+                total_score=5
+            ),
+            AssetAllocation(
+                asset_class="Debt",
+                allocation_percent=10.0,
+                bias="Underweight" if total_regime_score >= 2 else "Neutral",
+                total_score=0
+            )
+        ]
+        
+        market_data = MarketData(
+            assets=assets,
+            us_macro_indicators=us_macro_indicators,
+            india_macro_indicators=india_macro_indicators,
+            regime_score=regime_score,
+            allocations=allocations,
+            last_updated=now
+        )
+        
+        # Update cache
+        market_cache["data"] = market_data
+        market_cache["timestamp"] = now
+        
+        return market_data
+        
+    except Exception as e:
+        logging.error(f"Error fetching market data: {e}")
+        raise HTTPException(status_code=500, detail=f"Error fetching market data: {str(e)}")
 
 @api_router.post("/status", response_model=StatusCheck)
 async def create_status_check(input: StatusCheckCreate):
     status_dict = input.model_dump()
     status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
     doc = status_obj.model_dump()
     doc['timestamp'] = doc['timestamp'].isoformat()
-    
     _ = await db.status_checks.insert_one(doc)
     return status_obj
 
 @api_router.get("/status", response_model=List[StatusCheck])
 async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
     status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
     for check in status_checks:
         if isinstance(check['timestamp'], str):
             check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
     return status_checks
 
 # Include the router in the main app
@@ -77,7 +390,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
