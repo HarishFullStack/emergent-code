@@ -1,0 +1,189 @@
+{
+  "identity": {
+    "persona": "E1: The Anti-AI Designer",
+    "mission": "Create a high-performance, dark-mode financial dashboard that feels like a modern Bloomberg Terminal. Prioritize data density, clarity, and real-time responsiveness.",
+    "principles": [
+      "Fusion over Imitation: Combine 'Bloomberg Terminal' utility with 'Crypto Exchange' fluidity.",
+      "Emotion First: The user should feel 'In Control' and 'Ahead of the Market'.",
+      "Content is King: Data is the hero. Use color only to signal change or status.",
+      "Zoom In: Focus on the 'Regime Score' as the primary narrative driver.",
+      "Negative Space: Use spacing to group related metrics, not just for aesthetics.",
+      "Contrast: High contrast for readability in dark mode (APCA standards)."
+    ]
+  },
+  "theme": {
+    "mode": "dark",
+    "palette": {
+      "name": "The Performance Pro (Obsidian)",
+      "background": {
+        "default": "#050505",
+        "paper": "#0A0A0A",
+        "subtle": "#121212"
+      },
+      "primary": {
+        "default": "#007AFF",
+        "foreground": "#FFFFFF"
+      },
+      "secondary": {
+        "default": "#27272A",
+        "foreground": "#FAFAFA"
+      },
+      "accent": {
+        "positive": "#10B981",
+        "negative": "#EF4444",
+        "warning": "#F59E0B",
+        "info": "#3B82F6"
+      },
+      "border": {
+        "default": "#27272A",
+        "active": "#3B82F6"
+      },
+      "text": {
+        "primary": "#FFFFFF",
+        "secondary": "#A1A1AA",
+        "muted": "#52525B"
+      }
+    },
+    "typography": {
+      "font_family": {
+        "sans": ["Manrope", "sans-serif"],
+        "mono": ["JetBrains Mono", "monospace"]
+      },
+      "scale": {
+        "h1": "text-4xl font-bold tracking-tight",
+        "h2": "text-3xl font-semibold tracking-tight",
+        "h3": "text-2xl font-semibold tracking-tight",
+        "h4": "text-xl font-medium tracking-tight",
+        "body": "text-sm leading-relaxed",
+        "small": "text-xs font-medium text-muted-foreground",
+        "mono_lg": "font-mono text-lg tracking-tight",
+        "mono_base": "font-mono text-base tracking-tight",
+        "mono_sm": "font-mono text-sm tracking-tight"
+      }
+    },
+    "spacing": {
+      "container_padding": "p-6 md:p-8",
+      "section_gap": "gap-6",
+      "card_padding": "p-5",
+      "element_gap": "gap-3"
+    },
+    "radius": "rounded-lg"
+  },
+  "layout": {
+    "type": "bento_grid",
+    "mode": "Mode B: High Density (Data Correlation)",
+    "grid_cols": "grid-cols-1 md:grid-cols-4 lg:grid-cols-12",
+    "gap": "gap-4",
+    "sections": {
+      "header": "col-span-full",
+      "regime_score": "col-span-full md:col-span-4 lg:col-span-3 row-span-2",
+      "market_status": "col-span-full md:col-span-4 lg:col-span-3",
+      "asset_overview": "col-span-full lg:col-span-6 row-span-2",
+      "macro_indicators": "col-span-full md:col-span-6 lg:col-span-8",
+      "asset_allocation": "col-span-full md:col-span-6 lg:col-span-4",
+      "scoring_matrix": "col-span-full"
+    }
+  },
+  "components": {
+    "Card": {
+      "style": "bg-card border border-border/50 hover:border-border transition-colors",
+      "variant_active": "relative overflow-hidden border-primary/50 shadow-[0_0_30px_-10px_rgba(59,130,246,0.5)]",
+      "instructions": "Use 'Tracing Beam' effect for the 'Active Regime' card. Ensure all cards have a consistent height (`h-full`) to maintain the grid structure."
+    },
+    "Table": {
+      "style": "w-full text-sm text-left",
+      "header": "text-muted-foreground font-medium border-b border-border/50 pb-2",
+      "row": "border-b border-border/20 hover:bg-muted/50 transition-colors",
+      "cell_numeric": "font-mono text-right",
+      "cell_text": "font-medium text-foreground",
+      "instructions": "For the 'Asset Scoring Matrix', use conditional coloring for scores: Green (High/Positive), Red (Low/Negative), Yellow (Neutral). Use dense padding (`py-2`) for maximum data visibility."
+    },
+    "Chart": {
+      "library": "recharts",
+      "style": "h-[250px] w-full",
+      "tooltip": "bg-background/90 border border-border backdrop-blur-md rounded-md shadow-xl p-2 text-xs",
+      "colors": {
+        "price": "#3B82F6",
+        "dma200": "#F59E0B",
+        "regime": "#10B981"
+      },
+      "instructions": "Use `ResponsiveContainer` for all charts. XAxis/YAxis should be subtle (`#52525B`). Tooltips must show precise values. For 'Asset Price Trends', overlay the 200 DMA line."
+    },
+    "Indicators": {
+      "TrendArrow": "inline-block w-4 h-4 ml-1",
+      "RegimeBadge": "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium",
+      "variants": {
+        "bullish": "bg-green-500/10 text-green-500",
+        "bearish": "bg-red-500/10 text-red-500",
+        "neutral": "bg-yellow-500/10 text-yellow-500"
+      }
+    },
+    "Ticker": {
+      "style": "flex items-center space-x-2 font-mono text-sm",
+      "animation": "animate-pulse-green (for price up) / animate-pulse-red (for price down)",
+      "instructions": "Implement a visual 'flash' effect on price update. Green flash if price > prev_price, Red if < prev_price."
+    }
+  },
+  "visual_enhancers": {
+    "glassmorphism": "backdrop-blur-xl bg-background/60 border border-white/10",
+    "gradients": "No full-screen gradients. Use subtle radial gradients (`bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))]`) for section backgrounds (e.g., behind the Regime Score).",
+    "borders": "1px solid border-border/50. Use 'tracing beam' for focus states.",
+    "shadows": "shadow-sm for cards. shadow-xl for floating elements (tooltips, dropdowns)."
+  },
+  "motion": {
+    "library": "framer-motion",
+    "transitions": {
+      "default": { "duration": 0.2, "ease": "easeInOut" },
+      "stagger": { "staggerChildren": 0.05 }
+    },
+    "instructions": "Animate numbers using `framer-motion`'s `animate` function for smooth counting. Use `AnimatePresence` for regime changes."
+  },
+  "accessibility": {
+    "contrast": "Ensure text meets APCA guidelines (Lc 60+ for body, Lc 45+ for large text).",
+    "keyboard_nav": "All interactive elements (charts, tables) must be focusable.",
+    "aria_labels": "Add descriptive aria-labels to all icon-only buttons and charts."
+  },
+  "media": {
+    "icons": "lucide-react",
+    "image_style": "grayscale hover:grayscale-0 transition-all duration-300 (if images are used)",
+    "3d_library": "None (Focus on 2D Data Visualization for clarity)"
+  },
+  "data_structure_mock": {
+    "regime": {
+      "current_score": 0.75,
+      "status": "Growth / Risk-On",
+      "macro_factors": [
+        { "name": "Inflation Trend", "value": "Falling", "score": 1, "impact": "Positive" },
+        { "name": "Policy Stance", "value": "Neutral", "score": 0, "impact": "Neutral" },
+        { "name": "Real Rates", "value": "Negative", "score": 1, "impact": "Positive" },
+        { "name": "Liquidity", "value": "Expanding", "score": 1, "impact": "Positive" }
+      ]
+    },
+    "assets": [
+      { "symbol": "NIFTYBEES", "price": 245.50, "change": 1.2, "dma200": 230.00, "regime_score": 0.8 },
+      { "symbol": "SPX", "price": 4150.25, "change": -0.5, "dma200": 4000.00, "regime_score": 0.6 },
+      { "symbol": "GOLD", "price": 1950.00, "change": 0.1, "dma200": 1800.00, "regime_score": 0.4 },
+      { "symbol": "BTC", "price": 28500.00, "change": 2.5, "dma200": 25000.00, "regime_score": 0.9 }
+    ],
+    "allocation": [
+      { "name": "Equities", "value": 60, "color": "#3B82F6" },
+      { "name": "Gold", "value": 20, "color": "#F59E0B" },
+      { "name": "Bonds", "value": 10, "color": "#10B981" },
+      { "name": "Crypto", "value": 10, "color": "#8B5CF6" }
+    ]
+  },
+  "instructions_to_main_agent": {
+    "setup": "Install `recharts`, `framer-motion`, `lucide-react`, `clsx`, `tailwind-merge` if not present.",
+    "api_handling": "Implement a polling hook `useMarketData` that fetches data every 60s. Use a Mock Service in development to avoid hitting API rate limits (Alpha Vantage free tier is 25 req/day).",
+    "component_creation": "Create `RegimeCard`, `AssetTable`, `MacroPanel`, `AllocationChart` components in `src/components/dashboard`.",
+    "state_management": "Use React Context or simple State for holding the 'Market Regime' global state.",
+    "testing": "Add `data-testid` to: 'regime-score-display', 'asset-row-{symbol}', 'allocation-chart'."
+  },
+  "UNIVERSAL_GUIDELINES": [
+    "Do not use gradients for text.",
+    "Use 'Inter' or 'Manrope' for UI text, 'JetBrains Mono' for numbers.",
+    "Always check contrast ratios.",
+    "Mobile-first: Stack the grid on mobile (`grid-cols-1`).",
+    "Use `sonner` for notifications (e.g., 'Market Data Updated')."
+  ]
+}
