@@ -84,22 +84,27 @@ class MarketData(BaseModel):
 # Helper function to fetch crypto prices from CoinGecko
 async def fetch_crypto_prices():
     try:
-        # Fetch Bitcoin and Gold prices
-        data = cg.get_price(
-            ids=['bitcoin', 'tether-gold'],
-            vs_currencies='usd',
-            include_24hr_change=True
-        )
-        return {
-            'bitcoin': {
-                'price': data.get('bitcoin', {}).get('usd', 0),
-                'change_24h': data.get('bitcoin', {}).get('usd_24h_change', 0)
-            },
-            'gold': {
-                'price': data.get('tether-gold', {}).get('usd', 0),
-                'change_24h': data.get('tether-gold', {}).get('usd_24h_change', 0)
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            # Fetch Bitcoin and Gold prices from CoinGecko
+            url = "https://api.coingecko.com/api/v3/simple/price"
+            params = {
+                'ids': 'bitcoin,gold',
+                'vs_currencies': 'usd',
+                'include_24hr_change': 'true'
             }
-        }
+            response = await client.get(url, params=params)
+            data = response.json()
+            
+            return {
+                'bitcoin': {
+                    'price': data.get('bitcoin', {}).get('usd', 95420.50),
+                    'change_24h': data.get('bitcoin', {}).get('usd_24h_change', 2.3)
+                },
+                'gold': {
+                    'price': data.get('gold', {}).get('usd', 2845.30),
+                    'change_24h': data.get('gold', {}).get('usd_24h_change', 0.5)
+                }
+            }
     except Exception as e:
         logging.error(f"Error fetching crypto prices: {e}")
         return {
@@ -107,15 +112,65 @@ async def fetch_crypto_prices():
             'gold': {'price': 2845.30, 'change_24h': 0.5}
         }
 
-# Helper function to fetch stock prices (using mock data due to Alpha Vantage limits)
+# Helper function to fetch stock prices from Yahoo Finance
 async def fetch_stock_prices():
-    # For demo purposes, using realistic mock data
-    # In production with paid API, you'd fetch real-time data
-    return {
-        'NIFTYBEES': {'price': 24200.50, 'change_24h': 1.2},  # In Rs
-        'SPX': {'price': 6050.25, 'change_24h': 0.8},  # In USD
-        'NDX': {'price': 21850.40, 'change_24h': 1.5}  # In USD
-    }
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            # Fetch real-time stock data from Yahoo Finance
+            symbols = {
+                'NIFTYBEES': 'NIFTYBEES.NS',  # NSE India
+                'SPX': '^GSPC',  # S&P 500
+                'NDX': '^NDX'   # Nasdaq 100
+            }
+            
+            results = {}
+            
+            for key, symbol in symbols.items():
+                try:
+                    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+                    params = {
+                        'range': '1d',
+                        'interval': '1d'
+                    }
+                    response = await client.get(url, params=params)
+                    data = response.json()
+                    
+                    if 'chart' in data and 'result' in data['chart'] and data['chart']['result']:
+                        result = data['chart']['result'][0]
+                        meta = result.get('meta', {})
+                        current_price = meta.get('regularMarketPrice', 0)
+                        prev_close = meta.get('previousClose', current_price)
+                        
+                        change_pct = ((current_price - prev_close) / prev_close * 100) if prev_close else 0
+                        
+                        results[key] = {
+                            'price': current_price,
+                            'change_24h': change_pct
+                        }
+                    else:
+                        # Fallback to mock data if API fails
+                        results[key] = {'price': 0, 'change_24h': 0}
+                        
+                except Exception as e:
+                    logging.error(f"Error fetching {key}: {e}")
+                    # Fallback values
+                    fallback = {
+                        'NIFTYBEES': {'price': 24200.50, 'change_24h': 1.2},
+                        'SPX': {'price': 6050.25, 'change_24h': 0.8},
+                        'NDX': {'price': 21850.40, 'change_24h': 1.5}
+                    }
+                    results[key] = fallback[key]
+            
+            return results
+            
+    except Exception as e:
+        logging.error(f"Error in fetch_stock_prices: {e}")
+        # Return fallback data
+        return {
+            'NIFTYBEES': {'price': 24200.50, 'change_24h': 1.2},
+            'SPX': {'price': 6050.25, 'change_24h': 0.8},
+            'NDX': {'price': 21850.40, 'change_24h': 1.5}
+        }
 
 # Calculate 200 DMA (simplified - using percentage offset)
 def calculate_dma_200(current_price: float, trend_direction: str = 'above'):
@@ -172,11 +227,11 @@ async def get_market_data():
     Get complete market data including assets, macro indicators, and regime scores
     """
     try:
-        # Check cache (60 second TTL)
+        # Check cache (30 second TTL for more real-time data)
         now = datetime.now(timezone.utc)
         if market_cache["data"] and market_cache["timestamp"]:
             cache_age = (now - market_cache["timestamp"]).total_seconds()
-            if cache_age < 60:
+            if cache_age < 30:
                 return market_cache["data"]
         
         # Fetch real-time prices
