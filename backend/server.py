@@ -123,10 +123,10 @@ async def fetch_stock_prices():
                 ticker = yf.Ticker(ticker_name)
                 info = ticker.info
                 
-                current_price = info.get('currentPrice') or info.get('regularMarketPrice', 0)
+                current_price = info.get('currentPrice') or info.get('regularMarketPrice') or info.get('open', 0)
                 prev_close = info.get('previousClose', current_price)
                 
-                if current_price == 0:
+                if not current_price or current_price == 0:
                     # Fallback to fast_info
                     try:
                         current_price = ticker.fast_info.get('lastPrice', 0)
@@ -134,10 +134,13 @@ async def fetch_stock_prices():
                     except:
                         pass
                 
-                change_pct = ((current_price - prev_close) / prev_close * 100) if prev_close else 0
+                if not current_price or current_price == 0:
+                    return None
+                    
+                change_pct = ((current_price - prev_close) / prev_close * 100) if prev_close and prev_close > 0 else 0
                 
                 return {
-                    'price': float(current_price) if current_price else 0,
+                    'price': float(current_price),
                     'change_24h': float(change_pct)
                 }
             except Exception as e:
