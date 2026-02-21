@@ -54,6 +54,7 @@ class AssetPrice(BaseModel):
     dma_200: float
     trend_score: float
     momentum_score: float
+    currency: str
 
 class MacroIndicator(BaseModel):
     name: str
@@ -111,9 +112,9 @@ async def fetch_stock_prices():
     # For demo purposes, using realistic mock data
     # In production with paid API, you'd fetch real-time data
     return {
-        'NIFTYBEES': {'price': 289.20, 'change_24h': 1.2},
-        'SPX': {'price': 6050.25, 'change_24h': 0.8},
-        'NDX': {'price': 21850.40, 'change_24h': 1.5}
+        'NIFTYBEES': {'price': 24200.50, 'change_24h': 1.2},  # In Rs
+        'SPX': {'price': 6050.25, 'change_24h': 0.8},  # In USD
+        'NDX': {'price': 21850.40, 'change_24h': 1.5}  # In USD
     }
 
 # Calculate 200 DMA (simplified - using percentage offset)
@@ -269,7 +270,8 @@ async def get_market_data():
                 change_24h=stock_prices['NIFTYBEES']['change_24h'],
                 dma_200=calculate_dma_200(stock_prices['NIFTYBEES']['price'], 'above'),
                 trend_score=1.0,
-                momentum_score=1.0
+                momentum_score=1.0,
+                currency="INR"
             ),
             AssetPrice(
                 symbol="SPX",
@@ -278,7 +280,8 @@ async def get_market_data():
                 change_24h=stock_prices['SPX']['change_24h'],
                 dma_200=calculate_dma_200(stock_prices['SPX']['price'], 'above'),
                 trend_score=1.0,
-                momentum_score=1.0
+                momentum_score=1.0,
+                currency="USD"
             ),
             AssetPrice(
                 symbol="NDX",
@@ -287,7 +290,8 @@ async def get_market_data():
                 change_24h=stock_prices['NDX']['change_24h'],
                 dma_200=calculate_dma_200(stock_prices['NDX']['price'], 'above'),
                 trend_score=1.0,
-                momentum_score=1.5
+                momentum_score=1.5,
+                currency="USD"
             ),
             AssetPrice(
                 symbol="GOLD",
@@ -296,7 +300,8 @@ async def get_market_data():
                 change_24h=crypto_prices['gold']['change_24h'],
                 dma_200=calculate_dma_200(crypto_prices['gold']['price'], 'above'),
                 trend_score=1.0,
-                momentum_score=0.5
+                momentum_score=0.5,
+                currency="USD"
             ),
             AssetPrice(
                 symbol="BTC",
@@ -305,7 +310,8 @@ async def get_market_data():
                 change_24h=crypto_prices['bitcoin']['change_24h'],
                 dma_200=calculate_dma_200(crypto_prices['bitcoin']['price'], 'above'),
                 trend_score=1.0,
-                momentum_score=2.0
+                momentum_score=2.0,
+                currency="USD"
             )
         ]
         
