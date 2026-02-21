@@ -114,22 +114,50 @@ async def fetch_google_finance_price(symbol: str):
             
             if response.status_code == 200:
                 from bs4 import BeautifulSoup
+                import re
                 soup = BeautifulSoup(response.text, 'html.parser')
                 
-                # Find price element
-                price_div = soup.find('div', {'class': 'YMlKec fxKbKc'})
-                if price_div:
-                    price_text = price_div.text.replace('$', '').replace('₹', '').replace(',', '')
-                    current_price = float(price_text)
-                    
-                    # Find change percentage
-                    change_div = soup.find('div', {'class': 'JwB6zf'})
-                    if change_div:
-                        change_text = change_div.text.replace('%', '').replace('+', '').replace('−', '-')
-                        change_pct = float(change_text)
+                # Try multiple methods to find price
+                current_price = None
+                change_pct = 0.0
+                
+                # Method 1: Look for data-last-price attribute
+                price_elem = soup.find(attrs={'data-last-price': True})
+                if price_elem:
+                    try:
+                        current_price = float(price_elem.get('data-last-price'))
+                    except:
+                        pass
+                
+                # Method 2: Search for price in text using regex patterns
+                if not current_price:
+                    all_text = soup.get_text()
+                    # For NIFTY (20000-30000 range)
+                    if 'NSEI' in symbol or 'NSE' in symbol:
+                        prices = re.findall(r'₹?([2-3][0-9],[0-9]{3}\.[0-9]{2})', all_text)
+                    # For Bitcoin (50000-100000 range)
+                    elif 'BTC' in symbol:
+                        prices = re.findall(r'\$?([5-9][0-9],[0-9]{3}\.[0-9]{2})', all_text)
+                    # For Gold (2000-3000 range)
+                    elif 'GOLD' in symbol:
+                        prices = re.findall(r'\$?([2-3],[0-9]{3}\.[0-9]{2})', all_text)
                     else:
-                        change_pct = 0.0
+                        prices = []
                     
+                    if prices:
+                        price_str = prices[0].replace(',', '')
+                        current_price = float(price_str)
+                
+                # Try to find change percentage
+                try:
+                    # Look for percentage change in various formats
+                    change_matches = re.findall(r'([+-]?[0-9]+\.[0-9]+)%', all_text)
+                    if change_matches:
+                        change_pct = float(change_matches[0].replace('+', ''))
+                except:
+                    pass
+                
+                if current_price and current_price > 0:
                     return {
                         'price': current_price,
                         'change_24h': change_pct
