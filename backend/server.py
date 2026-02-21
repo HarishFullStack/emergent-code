@@ -9,9 +9,9 @@ from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Dict, Any
 import uuid
 from datetime import datetime, timezone, timedelta
-from pycoingecko import CoinGeckoAPI
 import httpx
 import asyncio
+import yfinance as yf
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -22,7 +22,7 @@ client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
 # Initialize CoinGecko
-cg = CoinGeckoAPI()
+# cg = CoinGeckoAPI() - Removed, using direct API calls
 
 # Create the main app without a prefix
 app = FastAPI()
@@ -112,48 +112,54 @@ async def fetch_crypto_prices():
             'gold': {'price': 2845.30, 'change_24h': 0.5}
         }
 
-# Helper function to fetch stock prices from Yahoo Finance
+# Helper function to fetch stock prices using yfinance
 async def fetch_stock_prices():
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            # Fetch real-time stock data from Yahoo Finance
-            symbols = {
-                'NIFTYBEES': 'NIFTYBEES.NS',  # NSE India
-                'SPX': '^GSPC',  # S&P 500
-                'NDX': '^NDX'   # Nasdaq 100
+        import asyncio
+        from concurrent.futures import ThreadPoolExecutor
+        
+        def get_stock_data(symbol, ticker_name):
+            try:
+                ticker = yf.Ticker(ticker_name)
+                info = ticker.info
+                
+                current_price = info.get('currentPrice') or info.get('regularMarketPrice', 0)
+                prev_close = info.get('previousClose', current_price)
+                
+                if current_price == 0:
+                    # Fallback to fast_info
+                    try:
+                        current_price = ticker.fast_info.get('lastPrice', 0)
+                        prev_close = ticker.fast_info.get('previous_close', current_price)
+                    except:
+                        pass
+                
+                change_pct = ((current_price - prev_close) / prev_close * 100) if prev_close else 0
+                
+                return {
+                    'price': float(current_price) if current_price else 0,
+                    'change_24h': float(change_pct)
+                }
+            except Exception as e:
+                logging.error(f"Error fetching {symbol}: {e}")
+                return None
+        
+        # Run in thread pool to avoid blocking
+        loop = asyncio.get_event_loop()
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            futures = {
+                'NIFTYBEES': loop.run_in_executor(executor, get_stock_data, 'NIFTYBEES', 'NIFTYBEES.NS'),
+                'SPX': loop.run_in_executor(executor, get_stock_data, 'SPX', '^GSPC'),
+                'NDX': loop.run_in_executor(executor, get_stock_data, 'NDX', '^NDX')
             }
             
             results = {}
-            
-            for key, symbol in symbols.items():
-                try:
-                    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
-                    params = {
-                        'range': '1d',
-                        'interval': '1d'
-                    }
-                    response = await client.get(url, params=params)
-                    data = response.json()
-                    
-                    if 'chart' in data and 'result' in data['chart'] and data['chart']['result']:
-                        result = data['chart']['result'][0]
-                        meta = result.get('meta', {})
-                        current_price = meta.get('regularMarketPrice', 0)
-                        prev_close = meta.get('previousClose', current_price)
-                        
-                        change_pct = ((current_price - prev_close) / prev_close * 100) if prev_close else 0
-                        
-                        results[key] = {
-                            'price': current_price,
-                            'change_24h': change_pct
-                        }
-                    else:
-                        # Fallback to mock data if API fails
-                        results[key] = {'price': 0, 'change_24h': 0}
-                        
-                except Exception as e:
-                    logging.error(f"Error fetching {key}: {e}")
-                    # Fallback values
+            for key, future in futures.items():
+                data = await future
+                if data and data['price'] > 0:
+                    results[key] = data
+                else:
+                    # Fallback data
                     fallback = {
                         'NIFTYBEES': {'price': 24200.50, 'change_24h': 1.2},
                         'SPX': {'price': 6050.25, 'change_24h': 0.8},
@@ -165,7 +171,6 @@ async def fetch_stock_prices():
             
     except Exception as e:
         logging.error(f"Error in fetch_stock_prices: {e}")
-        # Return fallback data
         return {
             'NIFTYBEES': {'price': 24200.50, 'change_24h': 1.2},
             'SPX': {'price': 6050.25, 'change_24h': 0.8},
