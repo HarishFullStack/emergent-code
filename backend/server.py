@@ -265,7 +265,7 @@ async def get_market_data():
         assets = [
             AssetPrice(
                 symbol="NIFTYBEES",
-                name="Nifty 50 ETF",
+                name="Nifty 50",
                 price=stock_prices['NIFTYBEES']['price'],
                 change_24h=stock_prices['NIFTYBEES']['change_24h'],
                 dma_200=calculate_dma_200(stock_prices['NIFTYBEES']['price'], 'above'),
