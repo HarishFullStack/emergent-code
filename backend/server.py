@@ -81,19 +81,60 @@ class MarketData(BaseModel):
     allocations: List[AssetAllocation]
     last_updated: datetime
 
-# Helper function to fetch crypto and gold prices from Google Finance
+# Helper function to fetch crypto and gold prices using yfinance and crypto APIs
 async def fetch_crypto_prices():
     try:
-        # Fetch Bitcoin from Google Finance
-        btc_data = await fetch_google_finance_price('BTC-USD')
+        import asyncio
+        from concurrent.futures import ThreadPoolExecutor
         
-        # Fetch Gold from Google Finance (Gold futures or spot price)
-        gold_data = await fetch_google_finance_price('GOLD:COMEX')
+        def get_crypto_data(symbol, ticker_name):
+            try:
+                ticker = yf.Ticker(ticker_name)
+                
+                # Get current price
+                try:
+                    current_price = ticker.fast_info['lastPrice']
+                    prev_close = ticker.fast_info.get('previousClose', current_price)
+                except:
+                    info = ticker.info
+                    current_price = info.get('currentPrice') or info.get('regularMarketPrice') or info.get('open', 0)
+                    prev_close = info.get('previousClose', current_price)
+                
+                if not current_price or current_price == 0:
+                    return None
+                    
+                change_pct = ((current_price - prev_close) / prev_close * 100) if prev_close and prev_close > 0 else 0
+                
+                return {
+                    'price': float(current_price),
+                    'change_24h': float(change_pct)
+                }
+            except Exception as e:
+                logging.error(f"Error fetching {symbol}: {e}")
+                return None
         
-        return {
-            'bitcoin': btc_data if btc_data and btc_data['price'] > 0 else {'price': 95420.50, 'change_24h': 2.3},
-            'gold': gold_data if gold_data and gold_data['price'] > 0 else {'price': 2845.30, 'change_24h': 0.5}
-        }
+        # Fetch Bitcoin and Gold from yfinance
+        loop = asyncio.get_event_loop()
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = {
+                'bitcoin': loop.run_in_executor(executor, get_crypto_data, 'BTC', 'BTC-USD'),
+                'gold': loop.run_in_executor(executor, get_crypto_data, 'GOLD', 'GC=F')  # Gold Futures
+            }
+            
+            results = {}
+            for key, future in futures.items():
+                data = await future
+                if data and data['price'] > 0:
+                    results[key] = data
+                else:
+                    fallback = {
+                        'bitcoin': {'price': 95420.50, 'change_24h': 2.3},
+                        'gold': {'price': 2845.30, 'change_24h': 0.5}
+                    }
+                    results[key] = fallback[key]
+            
+            return results
+            
     except Exception as e:
         logging.error(f"Error fetching crypto prices: {e}")
         return {
@@ -168,7 +209,7 @@ async def fetch_google_finance_price(symbol: str):
         logging.error(f"Error fetching Google Finance data for {symbol}: {e}")
         return None
 
-# Helper function to fetch stock prices using yfinance (for S&P and Nasdaq)
+# Helper function to fetch stock prices using yfinance
 async def fetch_stock_prices():
     try:
         import asyncio
@@ -177,18 +218,17 @@ async def fetch_stock_prices():
         def get_stock_data(symbol, ticker_name):
             try:
                 ticker = yf.Ticker(ticker_name)
-                info = ticker.info
                 
-                current_price = info.get('currentPrice') or info.get('regularMarketPrice') or info.get('open', 0)
-                prev_close = info.get('previousClose', current_price)
-                
-                if not current_price or current_price == 0:
-                    # Fallback to fast_info
-                    try:
-                        current_price = ticker.fast_info.get('lastPrice', 0)
-                        prev_close = ticker.fast_info.get('previous_close', current_price)
-                    except:
-                        pass
+                # Try different methods to get current price
+                try:
+                    # Method 1: fast_info (most reliable for real-time)
+                    current_price = ticker.fast_info['lastPrice']
+                    prev_close = ticker.fast_info.get('previousClose', current_price)
+                except:
+                    # Method 2: info dict
+                    info = ticker.info
+                    current_price = info.get('currentPrice') or info.get('regularMarketPrice') or info.get('open', 0)
+                    prev_close = info.get('previousClose', current_price)
                 
                 if not current_price or current_price == 0:
                     return None
@@ -203,32 +243,24 @@ async def fetch_stock_prices():
                 logging.error(f"Error fetching {symbol}: {e}")
                 return None
         
-        # Fetch NIFTY from Google Finance
-        nifty_data = await fetch_google_finance_price('NSEI:INDEXNSE')
-        
-        # Fetch S&P and Nasdaq from yfinance
+        # Fetch all stocks including NIFTY from yfinance
         loop = asyncio.get_event_loop()
-        with ThreadPoolExecutor(max_workers=2) as executor:
+        with ThreadPoolExecutor(max_workers=3) as executor:
             futures = {
+                'NIFTYBEES': loop.run_in_executor(executor, get_stock_data, 'NIFTYBEES', '^NSEI'),
                 'SPX': loop.run_in_executor(executor, get_stock_data, 'SPX', '^GSPC'),
                 'NDX': loop.run_in_executor(executor, get_stock_data, 'NDX', '^NDX')
             }
             
             results = {}
-            
-            # Add NIFTY data
-            if nifty_data and nifty_data['price'] > 0:
-                results['NIFTYBEES'] = nifty_data
-            else:
-                results['NIFTYBEES'] = {'price': 24200.50, 'change_24h': 1.2}
-            
-            # Add S&P and Nasdaq
             for key, future in futures.items():
                 data = await future
                 if data and data['price'] > 0:
                     results[key] = data
                 else:
+                    # Fallback data
                     fallback = {
+                        'NIFTYBEES': {'price': 24200.50, 'change_24h': 1.2},
                         'SPX': {'price': 6050.25, 'change_24h': 0.8},
                         'NDX': {'price': 21850.40, 'change_24h': 1.5}
                     }
