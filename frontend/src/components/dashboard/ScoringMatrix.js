@@ -44,6 +44,7 @@ export default function ScoringMatrix({ assets, allocations }) {
           <tbody>
             {assets?.map((asset, idx) => {
               const allocation = getAssetAllocation(asset.symbol);
+              const currencySymbol = asset.currency === 'INR' ? '₹' : '$';
               return (
                 <tr 
                   key={idx} 
@@ -55,10 +56,10 @@ export default function ScoringMatrix({ assets, allocations }) {
                     <div className="text-[#A1A1AA] text-xs font-mono mt-0.5">{asset.symbol}</div>
                   </td>
                   <td className="py-3 font-mono text-right text-white">
-                    ${asset.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {currencySymbol}{asset.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>
                   <td className="py-3 font-mono text-right text-[#A1A1AA]">
-                    ${asset.dma_200.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {currencySymbol}{asset.dma_200.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>
                   <td className={`py-3 font-mono text-right font-medium ${getScoreColor(asset.trend_score)}`}>
                     {asset.trend_score > 0 ? '+' : ''}{asset.trend_score.toFixed(1)}
